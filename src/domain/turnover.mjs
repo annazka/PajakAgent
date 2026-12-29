@@ -79,8 +79,24 @@ export function calculate_turnover(rows, findings, missing) {
 
 export function evaluate_readiness(s) {
   const t=s.turnover
-  return evaluateReadiness({eligible:s.profile==='individual' && s.channels.some(c=>c.type==='market'),
+  const result=evaluateReadiness({eligible:s.profile==='individual' && s.eligibility==='confirmed' && s.channels.some(c=>c.type==='market'),
     rulesVersion:rulesForYear(s.year),mappingConfirmed:s.mapped,
     coverage:s.missing.length?'missing-additions-only':'complete',
     lower:t.lower,upper:t.upper,crossingMonthKnown:!!t.month})
+  if(!result.ready)return result
+  const hold=reason=>({ready:false,reason})
+  const actions=Object.create(null)
+  for(const {name,type} of s.channels){
+    if(type!=='market')continue
+    const prior=s.sentHistory?.[name]??s.history?.[name]
+    if(!prior||prior==='unknown')return hold('Konfirmasi riwayat surat tahun ini untuk '+name)
+    if(prior==='melebihi'&&result.category==='sampai dengan')
+      return hold('Periksa konflik dengan surat sebelumnya untuk '+name)
+    actions[name]=prior===result.category?'sudah sesuai':prior==='none'?'surat awal':'perlu diganti'
+  }
+  if(Object.values(actions).every(a=>a==='sudah sesuai'))return hold('Semua tujuan sudah memiliki surat dengan kategori ini.')
+  const warning=Object.values(actions).includes('surat awal')
+    ?'Periksa waktu penyampaian awal dan penghasilan yang sudah diterima. '+(result.warning??'')
+    :result.warning
+  return {...result,actions,warning}
 }

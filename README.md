@@ -8,13 +8,23 @@ Pemetaan memakai kamus tajuk. Gemini memilih alat dan membandingkan maksimum 50 
 
 ## Kontrak integrasi
 
+POST /reviews menerima eligibility dan history untuk tahun pemeriksaan. Contoh simulasi Bima dengan dua marketplace:
+
+```json
+{"eligibility":"confirmed","history":{"Shopee":"sampai dengan","Tokopedia":"sampai dengan"}}
+```
+
+Penjual mengonfirmasi kelayakan sebagai orang pribadi yang memenuhi syarat PP 55/2022 jo. PP 20/2026. Gunakan confirmed, unknown atau ineligible. Untuk setiap marketplace isi kategori surat terakhir, none jika belum pernah menyampaikan, atau unknown jika belum pasti. Data kosong dianggap belum diketahui. POST /eligibility mengganti kedua isian dengan id dan version terbaru, membatalkan dokumen lama dan menghitung ulang. Catatan pengiriman dalam pemeriksaan yang sama dipertahankan di sentHistory. Keterangan ini berasal dari pengguna, tanpa verifikasi DJP atau marketplace.
+
+status.actions menunjukkan surat awal, perlu diganti atau sudah sesuai per tujuan. Tampilkan status.warning untuk perhatian waktu penyampaian awal. Konflik, data belum pasti dan semua tujuan sudah sesuai menahan draf. Sesi baru membutuhkan riwayat sendiri.
+
 POST /sessions membuat token Bearer. POST /reviews menerima year, profile dan channels. Setiap tindakan berikut membawa id serta version terbaru. POST /reports menerima report dengan channel, file, start, end, daily dan csv. Contoh CSV rekap harian dengan dua baris: `tanggal,omzet` lalu `2026-11-14,1000000`. Periode simulasi 1 Januari–20 November 2026. Penyimpanan rekap agregat memerlukan konfirmasi cakupan periode dari penjual.
 
 GET /reviews/{id} setelah pemeriksaan menyediakan rulesVersion, destinations, mapping, activity, findings, missing, turnover dan status. POST /decisions mengonfirmasi mapping atau memilih same, different, unknown per pasangan. POST /reviews/retry melanjutkan setelah kegagalan Gemini. POST /approvals memerlukan approve, digest dan key untuk mengulang permintaan identik terakhir. GET /documents/{id}/statement dan /evidence pada jalur dokumen yang sama menghasilkan dua PDF. PATCH /deliveries/{id} menerima channel serta sent bernilai true.
 
 ## Bukti teknis untuk proposal
 
-Pada Node 26.15.1, 26 tes lokal lulus. Rina memiliki 45 pasangan benar dari 45 usulan pada data sintetis, omzet berubah dari Rp530 juta ke Rp485 juta. Bima melengkapi Rp480 juta menjadi Rp515 juta, melewati ambang 14 November. Cakupan data uji ini belum mewakili akurasi lapangan. Tes memakai Papa Parse 5.7.2, Zod 4.6.7 dan pdf-lib 1.17.1 (semuanya MIT). Lisensi aplikasi perlu ditentukan tim.
+Pada Node 26.15.1, 28 tes lokal lulus. Rina memiliki 45 pasangan benar dari 45 usulan pada data sintetis, omzet berubah dari Rp530 juta ke Rp485 juta. Bima melengkapi Rp480 juta menjadi Rp515 juta, melewati ambang 14 November. Cakupan data uji ini belum mewakili akurasi lapangan. Tes memakai Papa Parse 5.7.2, Zod 4.6.7 dan pdf-lib 1.17.1 (semuanya MIT). Lisensi aplikasi perlu ditentukan tim.
 
 Sumber simulasi berasal dari [PMK 37/2025 pasal 6–7](https://www.pajak.go.id/id/peraturan/QZdnBJmdY4-37-tahun-2025), lampiran halaman 14, serta [FAQ DJP](https://static.pajak.go.id/sites/default/files/2026-09/FAQ%20PMK%2037%20Tahun%202025%20bagi%20penjual_versi%202.0_24092026_1.pdf) halaman 4–6. Kasus simulasi mengasumsikan penjual perorangan memenuhi syarat. Bedakan tanggal melampaui ambang, akhir bulan tersebut, dan penerimaan surat oleh marketplace. Periksa ulang syarat awal tahun, template resmi, voucher, ongkir, retur dan kebijakan Shopee sebelum pemakaian nyata. Kolom penyesuaian bernilai nonnol menahan keputusan untuk diperiksa. Aturan simulasi hanya mendukung omzet nonnegatif dengan pasangan satu lawan satu pada tanggal dan nilai yang sama. Kelompok besar atau rumit perlu pemeriksaan manual.
 

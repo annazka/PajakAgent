@@ -5,7 +5,11 @@ import {calculate_turnover,evaluate_readiness,rulesForYear} from './domain/turno
 
 export const hash = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const date=z.iso.date()
-export const setup=z.object({seller:z.enum(['Rina Demo','Bima Demo','Penjual Demo']).default('Penjual Demo'),year:z.number().int().min(2000).max(2099),profile:z.enum(['individual','company','skb']),
+export const declarationInfo=z.object({
+  eligibility:z.enum(['confirmed','unknown','ineligible']).default('unknown'),
+  history:z.record(z.string(),z.enum(['none','unknown','sampai dengan','melebihi'])).default({})
+})
+export const setup=declarationInfo.extend({seller:z.enum(['Rina Demo','Bima Demo','Penjual Demo']).default('Penjual Demo'),year:z.number().int().min(2000).max(2099),profile:z.enum(['individual','company','skb']),
   channels:z.array(z.object({name:z.string().regex(/^[\w -]{1,40}$/),type:z.enum(['market','cashier'])})).min(1).max(12)})
 export const upload=z.object({channel:z.string(),file:z.string().max(90),start:date,end:date,
   daily:z.boolean(),csv:z.string().max(500000)})
@@ -176,9 +180,13 @@ export async function review(s,choose) {
   s.findings=findings.sort((a,b)=>b.amount-a.amount)
   s.turnover=run('calculate_turnover',()=>calculate_turnover(reports.flatMap(r=>r.rows),findings,s.missing.length))
   s.status=run('evaluate_readiness',()=>evaluate_readiness(s))
+  for(const key of Object.keys(s.deliveries)) {
+    const action=s.status.actions?.[key]
+    if(action)s.deliveries[key]=action==='sudah sesuai'?'sudah dikirim':action
+  }
   s.rulesVersion=rulesForYear(s.year)
   s.destinations=s.channels.filter(c=>c.type==='market').map(c=>c.name)
   s.pending=findings.some(e=>!e.choice)||(!s.status.ready&&findings.some(e=>e.choice==='unknown'))
     ?propose('correction'):s.status.ready?propose('draft'):null
-  s.digest=hash([s.id,s.seller,s.version,s.turnover,s.status,s.year,s.rulesVersion,s.channels,s.reports.map(r=>r.fingerprint)])
+  s.digest=hash([s.id,s.seller,s.version,s.profile,s.eligibility,s.history,s.sentHistory,s.turnover,s.status,s.year,s.rulesVersion,s.channels,s.reports.map(r=>r.fingerprint)])
 }

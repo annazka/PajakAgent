@@ -4,7 +4,12 @@ import {randomUUID,randomBytes} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {PDFDocument,rgb} from 'pdf-lib'
 import {readFile} from 'node:fs/promises'
-import {gemini,hash,setup,parseReport,review} from './agent.mjs'
+import {gemini,hash,setup,parseReport,review,declarationInfo} from './agent.mjs'
+
+function validateHistory(channels,history){
+  if(Object.keys(history).some(name=>!channels.some(c=>c.type==='market'&&c.name===name)))
+    throw Error('Riwayat harus sesuai tujuan marketplace')
+}
 
 async function pdf(lines) {
   const doc=await PDFDocument.create()
@@ -46,6 +51,7 @@ async function documents(s) {
   const evidence=await pdf(['Lembar bukti simulasi v2 - PMK 37/2025','Bantuan administrasi, periksa dengan konsultan pajak.',
     s.seller+' / '+s.year+' / '+s.status.category,
     'Tujuan '+s.channels.filter(c=>c.type==='market').map(c=>c.name).join(', '),
+    ...Object.entries(s.status.actions).map(([name,action])=>name+' | Surat sebelumnya: '+(s.sentHistory?.[name]??s.history[name])+' | '+action),
     'Tanggal melewati batas '+(t.crossingDate??'belum ditetapkan'),
     'Awal '+t.initial,'Rentang '+t.lower+' - '+(t.upper??'belum lengkap'),
     'Tenggat '+(t.deadline??'belum ditetapkan'),s.status.warning??'',
@@ -87,6 +93,7 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
       const mode=choose?'model':'simulasi lokal'
       if(req.method==='POST'&&route==='/reviews'){
         const input=setup.parse(b)
+        validateHistory(input.channels,input.history)
         if(new Set(input.channels.map(c=>c.name)).size!==input.channels.length) throw Error('Kanal ganda')
         const s={...input,id:randomUUID(),until:input.year+'-11-20',version:1,mode,reports:[],activity:[],choices:{},mapped:false,deliveries:{}}
         db.prepare('INSERT INTO reviews VALUES (?,?,?,?)').run(s.id,owner,1,JSON.stringify(s))
@@ -108,18 +115,23 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
       if(b.key && b.key===s.lastKey && hash([route,b])===s.lastRequest)return view()
       if(b.version!==s.version)return send(409,{error:'Muat ulang versi terbaru'})
       if(req.method==='PATCH'&&resource==='deliveries'){
-        if(!s.files||!s.channels.some(c=>c.type==='market'&&c.name===b.channel)||b.sent!==true)
+        if(!s.files||s.status?.actions?.[b.channel]==='sudah sesuai'||!s.channels.some(c=>c.type==='market'&&c.name===b.channel)||b.sent!==true)
           return send(422,{error:'Periksa tujuan'})
         s.deliveries[b.channel]='sudah dikirim'
+        s.sentHistory={...s.sentHistory,[b.channel]:s.status.category}
       }else if(req.method!=='POST')return send(405,{})
       else if(route==='/approvals'){
-        if(!s.status?.ready||s.pending?.kind!=='draft'||b.digest!==s.digest||b.approve!==true)
+        if(!s.status?.actions||!s.status?.ready||s.pending?.kind!=='draft'||b.digest!==s.digest||b.approve!==true)
           return send(422,{error:'Draf belum disetujui'})
         s.files=await documents(s)
         s.approvedDigest=s.digest
         s.pending=null
       }else{
-        if(route==='/reports'){
+        if(route==='/eligibility'){
+          const info=declarationInfo.parse(b)
+          validateHistory(s.channels,info.history)
+          Object.assign(s,info)
+        }else if(route==='/reports'){
           s.reports.push(parseReport(s,b.report))
           s.mapped=false
           s.choices={}
@@ -135,7 +147,7 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
           }else return send(422,{error:'Konfirmasi diperlukan'})
         }else if(route!=='/reviews/retry' || !s.error)return send(422,{})
         for(const key of ['files','approvedDigest','digest','status','turnover','pending','findings','error','missing']) delete s[key]
-        for(const key of Object.keys(s.deliveries))s.deliveries[key]='perlu diganti'
+        for(const key of Object.keys(s.deliveries))s.deliveries[key]='perlu ditinjau'
         s.mode=mode
         s.version++
         try {await review(s,choose)}
