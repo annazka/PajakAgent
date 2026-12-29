@@ -1,6 +1,26 @@
+# PajakAgent · Backend simulasi
+
+Gunakan Node.js 26 (diuji dengan 26.15.1). Jalankan `npm ci` lalu `npm start`. API berjalan di http://127.0.0.1:3100. Untuk pengujian lokal dengan berkas internal tim, jalankan `npm test` dan `node demo.mjs` di terminal kedua. API lokal memakai SQLite demo.sqlite dan sesi sementara 24 jam. Gunakan hanya data fiktif. Surat demo memakai lampiran A halaman 14 dengan identitas fiktif. Sesi anonim hanya untuk pengujian lokal.
+
+Jalankan tanpa kunci untuk simulasi lokal. Untuk uji langsung, isi GEMINI_API_KEY dan GEMINI_MODEL di .env.local pada server lalu mulai ulang. Model uji gemini-3.5-flash-lite. Jalankan node --env-file=.env.local tests/live-products.mjs dari paket tim untuk uji berkuota. npm test memakai respons tiruan. Tidak ada tahap build. Sesi demo dibuat lewat POST /sessions tanpa kata sandi. Gunakan seller Rina Demo atau Bima Demo.
+
+Pemetaan memakai kamus tajuk. Gemini memilih alat dan membandingkan maksimum 50 pasangan per pemeriksaan. Kata di luar katalog mendapat kode privat per pasangan. Label findings[].assessment berupa similar, uncertain atau manual (di luar batas 50 atau nama lebih dari 120 karakter). Label hanya untuk kandidat lintas kanal yang belum diputuskan dalam mode model. Dua uji langsung cocok 10/10 pada set sintetis yang sama. Kemiripan teks tidak membuktikan transaksi sama. Sinonim tanpa kata bersama bisa terlewat.
+
+## Kontrak integrasi
+
+POST /sessions membuat token Bearer. POST /reviews menerima year, profile dan channels. Setiap tindakan berikut membawa id serta version terbaru. POST /reports menerima report dengan channel, file, start, end, daily dan csv. Contoh CSV rekap harian dengan dua baris: `tanggal,omzet` lalu `2026-11-14,1000000`. Periode simulasi 1 Januari–20 November 2026. Penyimpanan rekap agregat memerlukan konfirmasi cakupan periode dari penjual.
+
+GET /reviews/{id} setelah pemeriksaan menyediakan rulesVersion, destinations, mapping, activity, findings, missing, turnover dan status. POST /decisions mengonfirmasi mapping atau memilih same, different, unknown per pasangan. POST /reviews/retry melanjutkan setelah kegagalan Gemini. POST /approvals memerlukan approve, digest dan key untuk mengulang permintaan identik terakhir. GET /documents/{id}/statement dan /evidence pada jalur dokumen yang sama menghasilkan dua PDF. PATCH /deliveries/{id} menerima channel serta sent bernilai true.
+
+## Bukti teknis untuk proposal
+
+Pada Node 26.15.1, 26 tes lokal lulus. Rina memiliki 45 pasangan benar dari 45 usulan pada data sintetis, omzet berubah dari Rp530 juta ke Rp485 juta. Bima melengkapi Rp480 juta menjadi Rp515 juta, melewati ambang 14 November. Cakupan data uji ini belum mewakili akurasi lapangan. Tes memakai Papa Parse 5.7.2, Zod 4.6.7 dan pdf-lib 1.17.1 (semuanya MIT). Lisensi aplikasi perlu ditentukan tim.
+
+Sumber simulasi berasal dari [PMK 37/2025 pasal 6–7](https://www.pajak.go.id/id/peraturan/QZdnBJmdY4-37-tahun-2025), lampiran halaman 14, serta [FAQ DJP](https://static.pajak.go.id/sites/default/files/2026-09/FAQ%20PMK%2037%20Tahun%202025%20bagi%20penjual_versi%202.0_24092026_1.pdf) halaman 4–6. Kasus simulasi mengasumsikan penjual perorangan memenuhi syarat. Bedakan tanggal melampaui ambang, akhir bulan tersebut, dan penerimaan surat oleh marketplace. Periksa ulang syarat awal tahun, template resmi, voucher, ongkir, retur dan kebijakan Shopee sebelum pemakaian nyata. Kolom penyesuaian bernilai nonnol menahan keputusan untuk diperiksa. Aturan simulasi hanya mendukung omzet nonnegatif dengan pasangan satu lawan satu pada tanggal dan nilai yang sama. Kelompok besar atau rumit perlu pemeriksaan manual.
+
 # PajakPilot · Kebutuhan produk
 
-**Periksa dulu, baru tanda tangan.** Versi lomba Tech League 2026, berdasarkan PajakPilot-v2.md (29 Desember 2026). Status rancangan. Belum ada hasil implementasi atau validasi lapangan.
+**Periksa dulu, baru tanda tangan.** Versi lomba Tech League 2026, berdasarkan PajakPilot-v2.md (29 Desember 2026). Bagian berikut adalah rancangan produk. Lihat hasil backend lokal di atas.
 
 
 ## Keputusan yang dibantu
@@ -217,7 +237,7 @@ Kedua profil fiktif menggunakan tanggal simulasi **20 November 2026**. Sediakan 
 | 16 · P5 | Satu tujuan ditandai terkirim | Tujuan lain dan tahun lain tidak berubah. |
 | 17 · P4 | Akun kedua meminta dokumen akun pertama | Akses ditolak. |
 
-Simpan hasil aktual, versi aplikasi, selisih dan bukti untuk tiap uji. Ukur waktu proses manual dan aplikasi pada tugas setara. Hitung pasangan benar, terlewat dan salah ditandai terhadap kunci data sintetis. Belum ada hasil pengujian.
+Simpan hasil aktual, versi aplikasi, selisih dan bukti untuk tiap uji. Ukur waktu proses manual dan aplikasi pada tugas setara. Hitung pasangan benar, terlewat dan salah ditandai terhadap kunci data sintetis. Hasil backend ada di bagian awal. Perbandingan waktu masih terbuka.
 
 ## Video satu kali rekam
 
