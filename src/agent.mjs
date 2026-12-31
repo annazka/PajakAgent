@@ -1,6 +1,7 @@
 import {z} from 'zod'
-import Papa from 'papaparse'
 import {createHash} from 'node:crypto'
+import {readTable} from './format.mjs'
+import {crossMatches,skeleton} from './match.mjs'
 import {calculate_turnover,evaluate_readiness,rulesForYear} from './domain/turnover.mjs'
 
 export const hash = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -11,40 +12,31 @@ export const declarationInfo=z.object({
 })
 export const setup=declarationInfo.extend({seller:z.enum(['Rina Demo','Bima Demo','Penjual Demo']).default('Penjual Demo'),year:z.number().int().min(2000).max(2099),profile:z.enum(['individual','company','skb']),
   channels:z.array(z.object({name:z.string().regex(/^[\w -]{1,40}$/),type:z.enum(['market','cashier'])})).min(1).max(12)})
+// Jawaban penjual: apakah rekap harian toko memuat pesanan marketplace.
+export const includes=z.enum(['no','yes','unknown'])
 export const upload=z.object({channel:z.string(),file:z.string().max(90),start:date,end:date,
-  daily:z.boolean(),csv:z.string().max(500000)})
-const fields=['date','amount','order','item','qty','variant','status','line','net','review']
-const aliases=['tanggal|date','omzet|bruto|gross sales|total harga produk|amount','no. pesanan|order id|order','produk|item','jumlah|qty','variasi|variant','status','line|baris','net|pencairan','voucher|ongkir|retur|pajak|pembatalan|diskon|ppn|refund|potongan harga']
-const field=h=>fields[aliases.findIndex(a=>a.split('|').includes(h.trim().toLowerCase()))]
+  daily:z.boolean(),includes:includes.default('unknown'),csv:z.string().max(2000000)})
+const text=max=>z.string().trim().min(1).max(max).regex(/^[\x20-\x7e\u00a0-\u00ff]+$/)
+export const identity=z.object({name:text(60),npwp:z.string().transform(v=>v.replace(/[\s.-]/g,'')).pipe(z.string().regex(/^\d{15,16}$/)),
+  address:text(100),city:text(40)}).nullable()
 export function parseReport(s,input) {
   const r=upload.parse(input)
   if(!s.channels.some(c=>c.name===r.channel)||r.start>r.end||
      ![r.start,r.end].every(d=>d.startsWith(String(s.year))&&d<=s.until)) throw Error('Periode atau kanal salah')
-  const {data,errors}=Papa.parse(r.csv,{skipEmptyLines:true,delimiter:','})
-  const headers=data.shift()
-  if(errors.length||!headers?.length||headers.length>30||!data.length||data.length>2000) throw Error('CSV tidak valid')
-  const columns=headers.map(field)
-  if(columns.some((c,i)=>!c && !/^(nama|alamat|nik|npwp|nama pembeli|catatan|kanal)$/i.test(headers[i].trim())))
-    throw Error('Kolom belum dikenali. Gunakan template dan periksa komponen omzet.')
-  if(columns.filter(c=>c==='amount').length!==1 || columns.filter(c=>c==='date').length!==1)
-    throw Error('Konfirmasi tanggal dan bruto. Gunakan kolom tanggal dan omzet pada template.')
-  const id=String(s.reports.length+1)
-  const rows=data.map((values,i)=>{
-    const v={}
-    if(values.length!==headers.length) throw Error('Jumlah kolom salah pada baris '+(i+2))
-    columns.forEach((c,j)=>{
-      if(headers[j].trim().toLowerCase()==='kanal'&&values[j].trim()!==r.channel)
-        throw Error('Kanal berbeda pada baris '+(i+2))
-      if(c && c!=='net' && c!=='review') v[c]=values[j].trim()
-    })
-    const uncertain=columns.some((c,j)=>c==='review'&&values[j].trim()&&values[j].trim()!=='0')
-    if(!date.safeParse(v.date).success||v.date<r.start||v.date>r.end||!/^\d+$/.test(v.amount)||
-      !Number.isSafeInteger(Number(v.amount))||(!r.daily&&(!v.order||!v.item||!v.status)))
-      throw Error('Periksa data baris '+(i+2))
-    return {...v,id:id+'-'+(i+2),channel:r.channel,file:r.file,row:i+2,daily:r.daily,
-      amount:Number(v.amount),status:uncertain?'periksa':v.status?.toLowerCase()??'selesai'}
+  const table=readTable(r.csv), cashier=s.channels.some(c=>c.name===r.channel&&c.type==='cashier')
+  // Nomor berkas tidak dipakai ulang walaupun ada berkas yang dihapus.
+  const id=String(Math.max(0,...s.reports.map(r=>Number(r.id)))+1)
+  const rows=table.rows.map(line=>{
+    const v=table.read(line), at=' pada baris '+line.row
+    if(v.channel!==undefined&&v.channel!==r.channel) throw Error('Kanal berbeda'+at)
+    if(!date.safeParse(v.date).success) throw Error('Tanggal tidak terbaca'+at)
+    if(v.date<r.start||v.date>r.end) throw Error('Tanggal '+v.date+' di luar periode laporan'+at)
+    if(!Number.isSafeInteger(v.amount)) throw Error('Nominal tidak terbaca'+at)
+    if(!r.daily&&(!v.order||!v.item||(!v.status&&!cashier))) throw Error('Nomor pesanan, produk, atau status kosong'+at)
+    return {...v,id:id+'-'+line.row,channel:r.channel,file:r.file,row:line.row,daily:r.daily,status:v.status||'selesai'}
   })
-  return {id,channel:r.channel,file:r.file,start:r.start,end:r.end,columns,rows,fingerprint:hash(r.csv)}
+  return {id,channel:r.channel,file:r.file,start:r.start,end:r.end,format:table.format,amountFrom:table.amountFrom,
+    includes:r.daily&&cashier?r.includes:'no',columns:table.columns,rows,fingerprint:hash(r.csv)}
 }
 
 function missingPeriods(s) {
@@ -69,35 +61,32 @@ export function productEvidence(pair,index) {
   const codes=new Map()
   const encode=item=>normalize(item).split(/\s+/).map(word=>{
     if(['kemeja','flanel','navy','l','s','xl','m','kain','buku'].includes(word))return word
-    if(!codes.has(word))codes.set(word,'T'+codes.size)
-    return codes.get(word)
+    // Singkatan dan kata lengkapnya mendapat kode yang sama.
+    const base=skeleton(word)
+    if(!codes.has(base))codes.set(base,'T'+codes.size)
+    return codes.get(base)
   })
-  return {index,items:pair.sources.map(r=>encode(r.item))}
+  return {index,items:pair.sources.map(r=>encode([r.item,r.variant].filter(Boolean).join(' ')))}
 }
-function candidates(s,cross) {
+function overlaps(s) {
   const result=[]
   const buckets=new Map()
   const reports=new Map(s.reports.map(r=>[r.id,r]))
   for(const report of s.reports) for(const b of report.rows) {
+    if(b.status==='batal') continue
     const key=b.date+'-'+b.amount
     const prev=buckets.get(key)??[]
     for(const a of prev) {
-      if((a.channel!==b.channel)!==cross) continue
+      if(a.channel!==b.channel) continue
       const sameFile=reports.get(a.id.split('-')[0]).fingerprint===report.fingerprint
       if(a.daily||b.daily) {
-        if(cross||!a.daily||!b.daily) continue
-      } else if(cross) {
-        if(a.qty!==b.qty||a.variant!==b.variant) continue
-        const words=normalize(a.item).split(/\s+/)
-        const other=normalize(b.item).split(/\s+/)
-        if(!words.some(w=>other.includes(w))) continue
+        if(!a.daily||!b.daily) continue
       } else if(a.order!==b.order||a.line!==b.line||a.item!==b.item||a.status!==b.status) continue
       const ids=[a.id,b.id]
       const id=ids.join('/')
-      result.push({id,ids,kind:cross?'cross':'overlap',amount:b.amount,date:b.date,
+      result.push({id,ids,kind:'overlap',amount:b.amount,date:b.date,
         removeChannel:b.channel,sources:[a,b],choice:s.choices[id],
-        reason:cross?'Tanggal dan nilai cocok, nama barang mirip. Periksa apakah pesanan berbeda.':
-        sameFile?'Sidik berkas sama. Periksa sumber.':'Periode dan nilai beririsan. Periksa kedua baris.'})
+        reason:sameFile?'Sidik berkas sama. Periksa sumber.':'Periode dan nilai beririsan. Periksa kedua baris.'})
       if(result.length>3000) throw Error('Terlalu banyak pasangan. Periksa berkas.')
     }
     prev.push(b)
@@ -152,10 +141,11 @@ export async function review(s,choose) {
   s.missing=run('check_missing_periods',()=>missingPeriods(s))
   const tools={}
   if(reports.some((r,i)=>reports.slice(0,i).some(a=>a.channel===r.channel&&a.start<=r.end&&r.start<=a.end)))
-    tools.find_overlap_duplicates=()=>candidates(s,false)
-  if(new Set(reports.filter(r=>!r.rows[0].daily).map(r=>r.channel)).size>1)
-    tools.find_cross_channel_matches=()=>candidates(s,true)
-  const findings=[]
+    tools.find_overlap_duplicates=()=>overlaps(s)
+  const detailed=new Set(reports.filter(r=>!r.rows[0].daily).map(r=>s.channels.find(c=>c.name===r.channel).type))
+  if(detailed.has('market')&&detailed.has('cashier'))
+    tools.find_cross_channel_matches=()=>crossMatches(s)
+  let findings=[]
   while(Object.keys(tools).length) {
     const names=Object.keys(tools)
     const name=choose?await choose(names,{reports:reports.length,missing:s.missing.length,found:findings.length}):names[0]
@@ -163,8 +153,11 @@ export async function review(s,choose) {
     findings.push(...run(name,tools[name]))
     delete tools[name]
   }
+  // Baris yang sudah dipasangkan tidak ditanyakan lagi.
+  const paired=new Set(findings.filter(e=>e.choice==='same').flatMap(e=>e.ids))
+  findings=findings.filter(e=>e.choice||!e.ids.some(id=>paired.has(id)))
   if(choose===gemini) {
-    const pending=findings.filter(e=>e.kind==='cross'&&!e.choice)
+    const pending=findings.filter(e=>e.label==='strong'&&!e.choice)
     for(const e of pending)e.assessment='manual'
     const pairs=pending.filter(e=>e.sources.every(r=>r.item.length<=120)).slice(0,50)
     if(pairs.length){
@@ -178,7 +171,8 @@ export async function review(s,choose) {
     }
   }
   s.findings=findings.sort((a,b)=>b.amount-a.amount)
-  s.turnover=run('calculate_turnover',()=>calculate_turnover(reports.flatMap(r=>r.rows),findings,s.missing.length))
+  s.turnover=run('calculate_turnover',()=>calculate_turnover(
+    reports.flatMap(r=>r.includes==='no'?r.rows:r.rows.map(row=>({...row,unsure:true}))),findings,s.missing.length))
   s.status=run('evaluate_readiness',()=>evaluate_readiness(s))
   for(const key of Object.keys(s.deliveries)) {
     const action=s.status.actions?.[key]
@@ -186,7 +180,7 @@ export async function review(s,choose) {
   }
   s.rulesVersion=rulesForYear(s.year)
   s.destinations=s.channels.filter(c=>c.type==='market').map(c=>c.name)
-  s.pending=findings.some(e=>!e.choice)||(!s.status.ready&&findings.some(e=>e.choice==='unknown'))
+  s.pending=findings.some(e=>!e.choice&&e.label!=='weak')||(!s.status.ready&&findings.some(e=>e.choice==='unknown'))
     ?propose('correction'):s.status.ready?propose('draft'):null
-  s.digest=hash([s.id,s.seller,s.version,s.profile,s.eligibility,s.history,s.sentHistory,s.turnover,s.status,s.year,s.rulesVersion,s.channels,s.reports.map(r=>r.fingerprint)])
+  s.digest=hash([s.id,s.seller,s.identity,s.version,s.profile,s.eligibility,s.history,s.sentHistory,s.turnover,s.status,s.year,s.rulesVersion,s.channels,s.reports.map(r=>[r.fingerprint,r.includes])])
 }
