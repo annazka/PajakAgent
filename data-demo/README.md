@@ -31,15 +31,16 @@ Yang sengaja dimasukkan:
 
 Unggah dua file marketplace dulu. File toko fisik diunggah setelah agen memintanya. Totalnya tepat Rp500 juta pada 13 November dan Rp501 juta pada 14 November.
 
-## Versi yang bisa dibaca backend sekarang
+## Bisa langsung diunggah
 
-Backend pada commit `93abd1f` menerima CSV dengan pemisah koma, tanggal `YYYY-MM-DD`, dan nama kolom tertentu. File di `rina/` dan `bima/` sengaja beragam, jadi belum bisa dibaca langsung. Folder `siap-impor/` berisi transaksi yang sama dalam format yang diterima. Untuk Shopee, variasi digabung ke nama produk. Untuk kasir, status diisi `selesai`.
+Backend membaca semua file di `rina/` dan `bima/` apa adanya. Folder `siap-impor/` berisi transaksi yang sama dalam format template, untuk membandingkan hasil.
 
-Hasil uji memakai `parseReport` dan `review` tanpa Gemini, 30 Desember 2026:
+Hasil uji pencocokan tanpa Gemini, 31 Desember 2026:
 
-- **Bima sesuai acuan.** Rp480 juta menjadi Rp515 juta, lewat batas 14 November, tenggat 30 November.
-- **Rina belum sesuai acuan.** Ditemukan 16 dari 30 pasangan, tanpa jebakan yang ikut terpilih. Setelah koreksi omzetnya Rp505.840.000, bukan Rp485.000.000, sehingga jenis suratnya menjadi "melebihi".
-- **Penyebabnya:** kandidat hanya dicari pada tanggal dan nominal yang sama persis. Dari 14 pasangan yang terlewat, 11 berbeda tanggal dan 3 berbeda tanggal serta nominal.
+- **Rina sesuai acuan.** Ditemukan 30 dari 30 pasangan. Kelima jebakan masuk label lemah dan tetap dihitung. Rentang awal Rp485–530 juta, setelah koreksi Rp485.000.000.
+- **Bima sesuai acuan.** Rp480 juta menjadi Rp515 juta setelah rekap toko dijawab terpisah dari marketplace. Lewat batas 14 November, tenggat 30 November.
+
+Hasil ini hanya untuk data demo. Belum menunjukkan ketepatan pada laporan sungguhan.
 
 ## File lain
 
@@ -49,4 +50,4 @@ Hasil uji memakai `parseReport` dan `review` tanpa Gemini, 30 Desember 2026:
 
 ## Yang perlu dicek tim
 
-Nama kolomnya dibuat mirip laporan marketplace, tetapi **bukan format resmi**. Cocokkan dengan laporan asli dari Seller Centre sebelum membuat fitur impor. Format kasir sengaja dibuat berbeda: pemisah titik koma dan tanggal hari/bulan/tahun.
+Nama kolomnya dibuat mirip laporan marketplace, tetapi **bukan format resmi**. Cocokkan dengan laporan asli dari Seller Centre sebelum dipakai untuk data nyata. Format kasir sengaja dibuat berbeda: pemisah titik koma dan tanggal hari/bulan/tahun.

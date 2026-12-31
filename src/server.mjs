@@ -2,9 +2,13 @@ import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID,randomBytes} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
-import {PDFDocument,rgb} from 'pdf-lib'
+import {PDFDocument,StandardFonts,rgb} from 'pdf-lib'
 import {readFile} from 'node:fs/promises'
-import {gemini,hash,setup,parseReport,review,declarationInfo} from './agent.mjs'
+import {gemini,hash,setup,parseReport,review,declarationInfo,identity,includes} from './agent.mjs'
+import {excelToCsv} from './excel.mjs'
+
+// Data demo dihapus setelah sesinya berakhir.
+const sessionAge=7*86400000
 
 function validateHistory(channels,history){
   if(Object.keys(history).some(name=>!channels.some(c=>c.type==='market'&&c.name===name)))
@@ -27,37 +31,45 @@ async function pdf(lines) {
 async function declaration(s) {
   const doc=await PDFDocument.create()
   const [form]=await doc.embedPdf(await readFile(new URL('./lampiran-a.pdf',import.meta.url)))
-  const page=doc.addPage([612,792])
+  const page=doc.addPage([612,792]), font=await doc.embedFont(StandardFonts.Helvetica)
+  page.setFont(font)
   page.drawPage(form,{x:0,y:0})
   page.drawRectangle({x:0,y:615,width:612,height:177,color:rgb(1,1,1)})
   const fill=(x,y,width,text)=>{
     page.drawRectangle({x,y:y-4,width,height:15,color:rgb(1,1,1)})
-    page.drawText(text,{x,y,size:10})
+    // Kecilkan huruf supaya nama dan alamat panjang tetap muat.
+    page.drawText(text,{x,y,size:Math.min(10,10*width/font.widthOfTextAtSize(text,10))})
   }
-  const name=s.seller
+  const who=s.identity??{name:s.seller,npwp:'ID FIKTIF',address:'Alamat simulasi, Bogor',city:'Bogor'}
+  const name=who.name
   fill(220,523,300,name)
-  fill(220,501,300,'ID FIKTIF')
-  fill(220,479,300,'Alamat simulasi, Bogor')
+  fill(220,501,300,who.npwp)
+  fill(220,479,300,who.address)
   fill(131,309,104,' '+s.status.category)
-  fill(298,199,225,'Bogor, 20 November 2026')
-  fill(362,128,160,name)
+  fill(298,199,225,who.city+', '+new Date(s.until).toLocaleDateString('id-ID',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}))
+  fill(362,128,160,'  '+name)
   page.drawText('X',{x:225,y:457,size:10})
   return doc.saveAsBase64()
 }
 
 async function documents(s) {
-  const t=s.turnover
+  const t=s.turnover, cross=s.findings.filter(e=>e.kind==='cross')
+  const count=(list,choice)=>list.filter(e=>e.choice===choice).length
   const statement=await declaration(s)
   const evidence=await pdf(['Lembar bukti simulasi v2 - PMK 37/2025','Bantuan administrasi, periksa dengan konsultan pajak.',
-    s.seller+' / '+s.year+' / '+s.status.category,
+    (s.identity?.name??s.seller)+' / '+s.year+' / '+s.status.category,
     'Tujuan '+s.channels.filter(c=>c.type==='market').map(c=>c.name).join(', '),
     ...Object.entries(s.status.actions).map(([name,action])=>name+' | Surat sebelumnya: '+(s.sentHistory?.[name]??s.history[name])+' | '+action),
     'Tanggal melewati batas '+(t.crossingDate??'belum ditetapkan'),
     'Awal '+t.initial,'Rentang '+t.lower+' - '+(t.upper??'belum lengkap'),
     'Tenggat '+(t.deadline??'belum ditetapkan'),s.status.warning??'',
     ...Object.entries(t.channels).map(([k,v])=>k+' '+v),
+    'Pasangan mirip: '+cross.filter(e=>e.label==='strong').length+' kuat, '+cross.filter(e=>e.label==='weak').length+' lemah',
+    'Jawaban penjual: '+count(s.findings,'same')+' sama, '+count(s.findings,'different')+' berbeda, '+count(s.findings,'unknown')+' belum tahu, '+count(s.findings,undefined)+' tidak dijawab',
+    ...s.reports.filter(r=>r.rows[0].daily).map(r=>'Rekap '+r.file+' memuat pesanan marketplace: '+{no:'tidak',yes:'ya',unknown:'belum tahu'}[r.includes]),
+    ...s.reports.map(r=>'Omzet '+r.file+' diambil dari kolom '+r.amountFrom),
     ...t.corrections.map(e=>'Koreksi '+e.id+' -'+e.amount),
-    ...s.reports.flatMap(r=>r.rows.map(row=>[row.id,row.channel,row.file,row.row,row.date,row.amount].join(' | ')))])
+    ...s.reports.flatMap(r=>r.rows.map(row=>[row.id,row.channel,row.file,row.row,row.date,row.amount,row.status].join(' | ')))])
   return {statement,evidence}
 }
 
@@ -65,6 +77,11 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
   const db=new DatabaseSync(path)
   db.exec('CREATE TABLE IF NOT EXISTS sessions(owner TEXT PRIMARY KEY, expires INTEGER)')
   db.exec('CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, owner TEXT, revision INTEGER, data TEXT)')
+  // Hapus data yang sesinya sudah berakhir.
+  function forget(condition,value) {
+    db.prepare('DELETE FROM reviews WHERE owner IN (SELECT owner FROM sessions WHERE '+condition+')').run(value)
+    db.prepare('DELETE FROM sessions WHERE '+condition).run(value)
+  }
   const api=createServer(async(req,res)=>{
     function send(code,data) {
       res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'})
@@ -73,8 +90,9 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
     try {
       const route=req.url
       if(req.method==='POST' && route==='/sessions'){
+        forget('expires<?',Date.now())
         const token=randomBytes(32).toString('hex')
-        db.prepare('INSERT INTO sessions VALUES (?,?)').run(hash(token),Date.now()+86400000)
+        db.prepare('INSERT INTO sessions VALUES (?,?)').run(hash(token),Date.now()+sessionAge)
         return send(201,{token})
       }
       const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
@@ -82,6 +100,15 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
       const owner=hash(token)
       if(!db.prepare('SELECT 1 FROM sessions WHERE owner=? AND expires>?').get(owner,Date.now()))
         return send(401,{error:'Sesi berakhir'})
+      if(req.method==='DELETE'&&route==='/sessions'){
+        forget('owner=?',owner)
+        return send(200,{})
+      }
+      if(req.method==='GET'&&route==='/reviews')
+        return send(200,db.prepare('SELECT data FROM reviews WHERE owner=? ORDER BY rowid DESC LIMIT 20').all(owner).map(r=>{
+          const {id,seller,identity,year,reports,turnover,activity}=JSON.parse(r.data)
+          return {id,name:identity?.name??seller,year,files:reports.length,updated:activity.at(-1)?.time??null,lower:turnover?.lower??null,upper:turnover?.upper??null}
+        }))
       const chunks=[]
       let size=0
       for await(const part of req){
@@ -108,6 +135,10 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
         return send(200,{...rest,downloads:Object.keys(files??{})})
       }
       if(req.method==='GET'&&resource==='reviews')return view()
+      if(req.method==='DELETE'&&resource==='reviews'){
+        db.prepare('DELETE FROM reviews WHERE id=?').run(s.id)
+        return send(200,{})
+      }
       if(req.method==='GET'&&resource==='documents'&&['statement','evidence'].includes(kind)&&s.files){
         res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'no-store'})
         return res.end(Buffer.from(s.files[kind],'base64'))
@@ -131,14 +162,31 @@ export function server(path=':memory:',choose=process.env.GEMINI_API_KEY?gemini:
           const info=declarationInfo.parse(b)
           validateHistory(s.channels,info.history)
           Object.assign(s,info)
-        }else if(route==='/reports'){
-          s.reports.push(parseReport(s,b.report))
-          s.mapped=false
-          s.choices={}
+        }else if(route==='/identity')s.identity=identity.parse(b.identity)
+        else if(route==='/reports'){
+          if(b.remove!==undefined){
+            if(!s.reports.some(r=>r.id===b.remove))return send(422,{error:'Berkas tidak ada'})
+            s.reports=s.reports.filter(r=>r.id!==b.remove)
+            // Tanpa berkas tidak ada kolom yang perlu dikonfirmasi.
+            if(!s.reports.length)s.mapped=true
+            for(const pair of Object.keys(s.choices))
+              if(pair.split('/').some(row=>row.startsWith(b.remove+'-')))delete s.choices[pair]
+          }else{
+            const {xlsx,...report}=b.report??{}
+            if(xlsx!==undefined)report.csv=await excelToCsv(xlsx)
+            // Nomor baris lama tidak berubah, jadi jawaban yang sudah ada tetap dipakai.
+            s.reports.push(parseReport(s,report))
+            s.mapped=false
+          }
         }else if(route==='/decisions'){
-          if(b.kind!==s.pending?.kind)return send(422,{error:'Periksa jenis keputusan'})
+          // Jawaban boleh diubah kapan saja. Persetujuan surat lama ikut dibatalkan di bawah.
+          if(b.kind==='mapping'?s.pending?.kind!=='mapping':!s.turnover)return send(422,{error:'Periksa jenis keputusan'})
           if(b.kind==='mapping'&&b.confirm===true)s.mapped=true
-          else if(b.kind==='correction'&&Array.isArray(b.choices)&&b.choices.length){
+          else if(b.kind==='recap'){
+            const report=s.reports.find(r=>r.id===b.report&&r.rows[0].daily&&s.channels.some(c=>c.name===r.channel&&c.type==='cashier'))
+            if(!report)return send(422,{error:'Rekap tidak ada'})
+            report.includes=includes.parse(b.includes)
+          }else if(b.kind==='correction'&&Array.isArray(b.choices)&&b.choices.length){
             for(const {id,choice} of b.choices){
               if(!s.findings.some(e=>e.id===id)||!['same','different','unknown'].includes(choice))
                 return send(422,{error:'Temuan atau keputusan salah'})

@@ -2,18 +2,30 @@ import { evaluateReadiness } from './readiness.ts'
 
 const threshold = 500_000_000
 export const rulesForYear=year=>year===2026?'simulasi-v2':null
-// Each candidate is a pair of equal-value sales on the same day.
+// Each candidate is a pair of rows that may describe one sale. The second row is the one removed.
 // One source row may participate in at most one accepted correction.
 function maximumDiscount(edges) {
   if (!edges.length) return 0
+  if (edges.length > 16) return discountBound(edges)
   const [first,...rest] = edges
   const compatible = rest.filter(e => !e.ids.some(id => first.ids.includes(id)))
   return Math.max(first.amount + maximumDiscount(compatible), maximumDiscount(rest))
 }
 
-function possibleDiscount(edges) {
-  const pending = new Set(edges)
-  let discount = 0
+// Large clusters skip the exact search. Every row still counts once, so the real discount never exceeds this.
+function discountBound(edges) {
+  const total = side => {
+    const highest = new Map()
+    for (const e of edges) highest.set(e.ids[side],Math.max(highest.get(e.ids[side]) ?? 0,e.amount))
+    return [...highest.values()].reduce((a,b)=>a+b,0)
+  }
+  return Math.min(total(0),total(1))
+}
+
+// Spreads the largest possible discount over the dates of the removed rows.
+// Pairs may span several days, so each cluster is measured cumulatively.
+function possibleDiscounts(edges) {
+  const pending = new Set(edges), byDate = new Map(), manual = []
   for (const seed of pending) {
     const group = [seed]
     pending.delete(seed)
@@ -25,46 +37,61 @@ function possibleDiscount(edges) {
         }
       }
     }
-    // Larger or multi-copy clusters require manual review.
-    if (group.length > 16 || new Set(group.flatMap(e=>e.ids)).size > 2 &&
-        group.some(e=>e.kind === 'overlap')) return null
-    discount += maximumDiscount(group)
+    const dates = [...new Set(group.map(e=>e.date))].sort()
+    // Multi-copy overlap clusters require manual review.
+    if (group.some(e=>e.kind === 'overlap') && (group.length > 16 || new Set(group.flatMap(e=>e.ids)).size > 2)) {
+      manual.push(dates[0])
+      continue
+    }
+    let before = 0
+    for (const date of dates) {
+      const discount = maximumDiscount(group.filter(e=>e.date <= date))
+      byDate.set(date,(byDate.get(date) ?? 0)+discount-before)
+      before = discount
+    }
   }
-  return discount
+  return {byDate,manual}
 }
 
 export function calculate_turnover(rows, findings, missing) {
-  const channels = new Map(), days = new Map(), used = new Set()
+  const channels = new Map(), days = new Map(), used = new Set(), unsure = new Set(), edges = []
   let initial = 0, unsafe = false
   for (const row of rows) {
+    if (row.status === 'batal') continue
     initial += row.amount
     if (!Number.isSafeInteger(initial) || !Number.isSafeInteger(row.amount) || row.amount < 0)
       throw Error('Nominal rupiah tidak valid')
     channels.set(row.channel,(channels.get(row.channel) ?? 0)+row.amount)
-    if (!days.has(row.date)) days.set(row.date,{total:0,edges:[]})
+    if (!days.has(row.date)) days.set(row.date,{total:0,unsure:0})
     days.get(row.date).total += row.amount
-    if (row.status !== 'selesai') unsafe = true
+    // Unfinished orders and recaps that may repeat marketplace orders count from zero to full value.
+    if (row.unsure || row.status === 'proses') {
+      days.get(row.date).unsure += row.amount
+      unsure.add(row.id)
+    } else if (row.status !== 'selesai') unsafe = true
   }
   const corrections = findings.filter(e=>e.choice==='same')
   for (const e of corrections) {
-    if (e.ids.some(id=>used.has(id))) throw Error('Koreksi berbagi baris')
+    if (e.ids.some(id=>used.has(id))) throw Error('Satu baris hanya boleh punya satu pasangan yang sama. Periksa jawabanmu.')
     e.ids.forEach(id=>used.add(id))
     days.get(e.date).total -= e.amount
+    if (unsure.has(e.ids[1])) days.get(e.date).unsure -= e.amount
     channels.set(e.removeChannel,channels.get(e.removeChannel)-e.amount)
   }
   for (const e of findings) {
-    if (!e.choice || e.choice==='unknown') {
-      if (!e.ids.some(id=>used.has(id))) days.get(e.date).edges.push(e)
+    // Weak pairs stay out of the range until the seller answers them.
+    if (e.choice==='unknown' || (!e.choice && e.label!=='weak')) {
+      if (!e.ids.some(id=>used.has(id)) && !unsure.has(e.ids[1])) edges.push(e)
     }
   }
+  const {byDate,manual} = possibleDiscounts(edges)
   let lower=0, upper=0
   const daily=[]
   for (const date of [...days.keys()].sort()) {
     const day=days.get(date)
-    const discount=possibleDiscount(day.edges)
-    if (discount===null) unsafe=true
+    if (manual.includes(date)) unsafe=true
     upper+=day.total
-    lower+=day.total-(discount??0)
+    lower+=day.total-day.unsure-(byDate.get(date)??0)
     daily.push({date,lower:unsafe?null:lower,upper:unsafe?null:upper})
   }
   const earliest=daily.find(d=>d.upper>threshold)?.date
