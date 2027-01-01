@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PajakAgent</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="/huruf/playfair-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/huruf/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/gaya.css">
+</head>
+<body data-hal="ringkasan">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-ringkasan" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM14 4h6v5h-6zM14 12h6v8h-6zM4 14h7v6H4z"/></symbol>
+  <symbol id="i-laporan" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 18v-7M9 13.500l3-3 3 3"/></symbol>
+  <symbol id="i-penjualan" viewBox="0 0 24 24"><path d="M5 3v18l2.300-1.500L9.700 21l2.300-1.500 2.300 1.500 2.400-1.500L19 21V3zM9 8h6M9 12h6"/></symbol>
+  <symbol id="i-mirip" viewBox="0 0 24 24"><path d="M4 4h11v11H4zM9 18v2h11V9h-2"/></symbol>
+  <symbol id="i-omzet" viewBox="0 0 24 24"><path d="M4 4v16h16M7 15l4-4 3 2 5-7"/></symbol>
+  <symbol id="i-kalender" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-surat" viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></symbol>
+  <symbol id="i-penjual" viewBox="0 0 24 24"><path d="M4 9l1.500-5h13L20 9M5 12v8h14v-8M4 9a2.700 2.700 0 0 0 5.300 0 2.700 2.700 0 0 0 5.400 0A2.700 2.700 0 0 0 20 9zM10 20v-5h4v5"/></symbol>
+  <symbol id="i-batas" viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7l7-1 7-1M5 7l-2.500 6.500h5zM19 5l-2.500 6.500h5z"/></symbol>
+  <symbol id="i-lonceng" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/></symbol>
+  <symbol id="i-cari" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500L20 20"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-tutup" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-unduh" viewBox="0 0 24 24"><path d="M12 4v11M8 11.500l4 4 4-4M5 20h14"/></symbol>
+  <symbol id="i-kiri" viewBox="0 0 24 24"><path d="M14.500 6l-6 6 6 6"/></symbol>
+  <symbol id="i-kanan" viewBox="0 0 24 24"><path d="M9.500 6l6 6-6 6"/></symbol>
+</svg>
+
+<button type="button" class="lompat" id="lompat">Langsung ke isi</button>
+
+<aside id="samping" aria-label="Menu utama">
+  <button type="button" id="tutup-menu" class="ikon-saja" aria-label="Tutup menu"><svg class="ikon"><use href="#i-tutup"/></svg></button>
+  <a class="merek" href="#ringkasan">PajakAgent</a>
+  <p class="slogan">Periksa dulu, baru tanda tangan.</p>
+  <svg class="pembatas" viewBox="0 0 200 12" aria-hidden="true"><path d="M8 6h74M118 6h74M100 1.500l4.500 4.500-4.500 4.500L95.500 6zM88 6h1M111 6h1"/></svg>
+  <nav>
+    <a href="#ringkasan"><svg class="ikon"><use href="#i-ringkasan"/></svg>Ringkasan</a>
+    <a href="#laporan"><svg class="ikon"><use href="#i-laporan"/></svg>Laporan</a>
+    <a href="#penjualan"><svg class="ikon"><use href="#i-penjualan"/></svg>Penjualan</a>
+    <a href="#mirip"><svg class="ikon"><use href="#i-mirip"/></svg>Pesanan mirip<span class="hitung" id="hitung-mirip" hidden></span></a>
+    <a href="#omzet"><svg class="ikon"><use href="#i-omzet"/></svg>Omzet</a>
+    <a href="#kalender"><svg class="ikon"><use href="#i-kalender"/></svg>Kalender</a>
+    <a href="#surat"><svg class="ikon"><use href="#i-surat"/></svg>Surat</a>
+    <a href="#penjual"><svg class="ikon"><use href="#i-penjual"/></svg>Data penjual</a>
+  </nav>
+  <svg class="hiasan" aria-hidden="true"><use href="/hiasan.svg#timbangan"/></svg>
+  <button type="button" id="agen"><b>Agen pemeriksa</b><span id="agen-teks">Menyiapkan…</span></button>
+</aside>
+<div id="tirai" hidden></div>
+
+<div id="badan">
+  <header id="kepala">
+    <button type="button" id="buka-menu" class="ikon-saja" aria-label="Buka menu" aria-expanded="false" aria-controls="samping"><svg class="ikon"><use href="#i-menu"/></svg></button>
+    <div class="judul">
+      <h1 id="judul" tabindex="-1">PajakAgent</h1>
+      <p id="sub"></p>
+    </div>
+    <form id="cari" role="search">
+      <svg class="ikon"><use href="#i-cari"/></svg>
+      <input id="q" type="search" placeholder="Cari produk atau nomor pesanan" aria-label="Cari penjualan" autocomplete="off">
+    </form>
+    <button type="button" id="lonceng" class="ikon-saja" popovertarget="daftar-tugas"><svg class="ikon"><use href="#i-lonceng"/></svg><span class="titik" id="titik" hidden></span></button>
+    <button type="button" id="akun" popovertarget="menu-akun"><span class="inisial" id="inisial"></span><span class="akun-teks"><b id="akun-nama"></b><span id="akun-ket"></span></span></button>
+  </header>
+
+  <div id="daftar-tugas" class="lembar" popover><h2>Yang perlu dikerjakan</h2><div id="isi-tugas"></div></div>
+  <div id="menu-akun" class="lembar" popover>
+    <h2>Ganti data</h2>
+    <button type="button" data-contoh="bima"><b>Contoh Bima</b><span>Laporan toko fisiknya ketinggalan</span></button>
+    <button type="button" data-contoh="rina"><b>Contoh Rina</b><span>Ada pesanan yang tercatat dua kali</span></button>
+    <a href="#baru"><b>Pakai laporanmu sendiri</b><span>Mulai pemeriksaan baru</span></a>
+    <div id="tersimpan"></div>
+  </div>
+
+  <main id="isi">
+    <p id="galat" role="alert" tabindex="-1"></p>
+    <div id="halaman"></div>
+  </main>
+</div>
+
+<p id="kabar" role="status"></p>
+
+<dialog id="aktivitas" aria-labelledby="judul-aktivitas">
+  <h2 id="judul-aktivitas">Yang dikerjakan agen</h2>
+  <p id="mode"></p>
+  <ol id="langkah"></ol>
+  <form method="dialog"><button class="garis">Tutup</button></form>
+</dialog>
+
+<script type="module" src="/halaman.js"></script>
+</body>
+</html>
