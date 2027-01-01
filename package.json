@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env.local src/server.mjs",
+    "start": "node --env-file-if-exists=.env.local src/web.mjs",
     "test": "node --test tests/*.test.*"
   },
   "dependencies": {

@@ -1,10 +1,14 @@
-# PajakAgent · Backend simulasi
+# PajakAgent · Simulasi
 
-Gunakan Node.js 26 (diuji dengan 26.15.1). Jalankan `npm ci` lalu `npm start`. API berjalan di http://127.0.0.1:3100. Untuk pengujian lokal dengan berkas internal tim, jalankan `npm test` dan `node demo.mjs` di terminal kedua. API lokal memakai SQLite demo.sqlite. Sesi berlaku 7 hari, lalu data pemeriksaannya dihapus saat ada sesi baru. Gunakan hanya data fiktif. Surat demo memakai lampiran A halaman 14. Identitasnya fiktif sampai penjual mengisinya lewat POST /identity. Sesi anonim hanya untuk pengujian lokal.
+Gunakan Node.js 26 (diuji dengan 26.15.1). Jalankan `npm ci` lalu `npm start`. Buka http://127.0.0.1:3100 untuk tampilan web. API memakai alamat yang sama, dengan atau tanpa awalan /api. Halamannya ada di folder web dan disajikan oleh src/web.mjs. PORT, HOST dan PAJAKAGENT_DB (lokasi SQLite) bisa diatur lewat env. Huruf Playfair Display dan Source Sans 3 berlisensi OFL 1.1, teks lisensinya di web/huruf. Untuk pengujian lokal dengan berkas internal tim, jalankan `npm test` dan `node demo.mjs` di terminal kedua. API lokal memakai SQLite demo.sqlite. Sesi berlaku 7 hari, lalu data pemeriksaannya dihapus saat ada sesi baru. Gunakan hanya data fiktif. Surat demo memakai lampiran A halaman 14. Identitasnya fiktif sampai penjual mengisinya lewat POST /identity. Sesi anonim hanya untuk pengujian lokal.
 
 Jalankan tanpa kunci untuk simulasi lokal. Untuk uji langsung, isi GEMINI_API_KEY dan GEMINI_MODEL di .env.local pada server lalu mulai ulang. Model uji gemini-3.5-flash-lite. Jalankan node --env-file=.env.local tests/live-products.mjs dari paket tim untuk uji berkuota. npm test memakai respons tiruan. Tidak ada tahap build. Sesi demo dibuat lewat POST /sessions tanpa kata sandi. Gunakan seller Rina Demo atau Bima Demo.
 
 Pemetaan memakai kamus tajuk. Gemini memilih alat dan membandingkan maksimum 50 pasangan per pemeriksaan. Kata di luar katalog mendapat kode privat per pasangan, dan singkatan seperti "clna" mendapat kode yang sama dengan "celana". Label findings[].assessment berupa similar, uncertain atau manual (di luar batas 50 atau nama lebih dari 120 karakter). Label hanya untuk kandidat kuat lintas kanal yang belum diputuskan dalam mode model. Dua uji langsung cocok 10/10 pada set sintetis yang sama, dilakukan sebelum aturan pencocokan di bawah dipakai. Kemiripan teks tidak membuktikan transaksi sama. Sinonim tanpa kata bersama bisa terlewat.
+
+## Menjalankan online
+
+Dockerfile menjalankan src/web.mjs di port 3100, atau PORT dari layanan hosting. Pasang penyimpanan tetap di /data supaya pemeriksaan tidak hilang saat server dimulai ulang, dan pastikan pengguna node bisa menulis di sana. Jalankan satu server saja karena SQLite memakai satu berkas. Isi GEMINI_API_KEY dan GEMINI_MODEL lewat pengaturan rahasia hosting, jangan di repo. Sesi dibuat tanpa kata sandi dan belum ada pembatas jumlah permintaan, jadi batasi kuota kunci Gemini. Dockerfile belum dicoba di layanan hosting.
 
 ## Pencocokan pesanan dan rentang omzet
 
