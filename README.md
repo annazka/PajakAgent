@@ -19,18 +19,23 @@ Dibuat untuk Tech League 2026, cabang Software Development. Ini simulasi dengan 
 
 ## Cara kerja agennya
 
-Agen memeriksa laporan dengan memanggil alat satu per satu, lalu berhenti setiap kali butuh keputusan penjual.
+Agen memeriksa laporan dengan memanggil alat satu per satu, lalu berhenti setiap kali butuh keputusan penjual. Di gambar ini, kotak emas diputuskan penjual dan kotak biru tua dikerjakan agen.
 
 ```mermaid
-flowchart LR
-  A["Penjual mengunggah laporan"] --> B{"Angkanya benar?"}
-  B --> C["Agen memeriksa: periode kosong, berkas bertumpuk, pesanan mirip"]
-  C --> D{"Ini penjualan yang sama?"}
-  D --> E["Agen menghitung omzet dan menilai kesiapan surat"]
-  E --> F{"Setuju dengan isi suratnya?"}
-  F --> G["Dua PDF dibuat"]
-  G --> H["Penjual menandatangani dan mengirim sendiri"]
+flowchart TD
+  A(["Mengunggah laporan dan mencocokkan totalnya"]) --> B["Mencari periode kosong, berkas bertumpuk, dan pesanan mirip"]
+  B --> C(["Menjawab: ini penjualan yang sama atau bukan?"])
+  C --> D["Menghitung omzet dan menilai kesiapan surat"]
+  D --> E(["Membaca isi suratnya, lalu menyetujui"])
+  E --> F["Membuat dua PDF"]
+  F --> G(["Menandatangani dan mengirim sendiri"])
+  classDef penjual fill:#c9a45c,stroke:#8a6d3b,color:#14213d
+  classDef agen fill:#14213d,stroke:#c9a45c,color:#ffffff
+  class A,C,E,G penjual
+  class B,D,F agen
 ```
+
+Kalau ada yang belum cocok, penjual mengubah laporan atau jawabannya, lalu agen memeriksa ulang dari awal.
 
 - **Yang dipilih Gemini:** urutan pemeriksaan, lewat pemanggilan fungsi (*function calling*), dan pasangan mana yang nama barangnya masih meragukan.
 - **Yang dikerjakan kode:** pencarian pasangan, semua hitungan, aturan pajak, dan pembuatan PDF. Jadi angkanya selalu bisa ditelusuri dan tidak bergantung pada jawaban model.
