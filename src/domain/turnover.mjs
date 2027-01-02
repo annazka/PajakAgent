@@ -22,21 +22,36 @@ function discountBound(edges) {
   return Math.min(total(0),total(1))
 }
 
+// Pairs that share a row belong to the same cluster.
+function clusters(edges) {
+  const byRow = new Map(), seen = new Set(), result = []
+  for (const e of edges) for (const id of e.ids) {
+    if (!byRow.has(id)) byRow.set(id,[])
+    byRow.get(id).push(e)
+  }
+  for (const seed of edges) {
+    if (seen.has(seed)) continue
+    const group = [seed]
+    seen.add(seed)
+    for (const edge of group) for (const id of edge.ids) {
+      for (const next of byRow.get(id) ?? []) if (!seen.has(next)) {
+        seen.add(next)
+        group.push(next)
+      }
+      byRow.delete(id)
+    }
+    result.push(group)
+  }
+  return result
+}
+
 // Spreads the largest possible discount over the dates of the removed rows.
 // Pairs may span several days, so each cluster is measured cumulatively.
 function possibleDiscounts(edges) {
-  const pending = new Set(edges), byDate = new Map(), manual = []
-  for (const seed of pending) {
-    const group = [seed]
-    pending.delete(seed)
-    for (const edge of group) {
-      for (const next of pending) {
-        if (next.ids.some(id => edge.ids.includes(id))) {
-          pending.delete(next)
-          group.push(next)
-        }
-      }
-    }
+  const byDate = new Map(), manual = []
+  // A copied report row and a cashier row are different rows, so both can be removed for one sale.
+  const overlap = edges.filter(e=>e.kind === 'overlap'), cross = edges.filter(e=>e.kind !== 'overlap')
+  for (const group of [...clusters(overlap),...clusters(cross)]) {
     const dates = [...new Set(group.map(e=>e.date))].sort()
     // Multi-copy overlap clusters require manual review.
     if (group.some(e=>e.kind === 'overlap') && (group.length > 16 || new Set(group.flatMap(e=>e.ids)).size > 2)) {
@@ -54,15 +69,27 @@ function possibleDiscounts(edges) {
 }
 
 export function calculate_turnover(rows, findings, missing) {
-  const channels = new Map(), days = new Map(), used = new Set(), unsure = new Set(), edges = []
+  const channels = new Map(), days = new Map(), unsure = new Set(), edges = []
+  const corrections = findings.filter(e=>e.choice==='same'), removed = new Set(), matched = new Set()
+  for (const e of corrections) {
+    // One marketplace order matches one cashier row. Copies of a report row have no such limit.
+    if (e.kind !== 'overlap') {
+      if (e.ids.some(id=>matched.has(id))) throw Error('Satu baris hanya boleh punya satu pasangan yang sama. Periksa jawabanmu.')
+      e.ids.forEach(id=>matched.add(id))
+    }
+    removed.add(e.ids[1])
+  }
   let initial = 0, unsafe = false
   for (const row of rows) {
     if (row.status === 'batal') continue
     initial += row.amount
     if (!Number.isSafeInteger(initial) || !Number.isSafeInteger(row.amount) || row.amount < 0)
       throw Error('Nominal rupiah tidak valid')
-    channels.set(row.channel,(channels.get(row.channel) ?? 0)+row.amount)
+    const counted = removed.has(row.id) ? 0 : row.amount
+    channels.set(row.channel,(channels.get(row.channel) ?? 0)+counted)
     if (!days.has(row.date)) days.set(row.date,{total:0,unsure:0})
+    // A removed row counts zero, no matter how many pairs point to it.
+    if (removed.has(row.id)) continue
     days.get(row.date).total += row.amount
     // Unfinished orders and recaps that may repeat marketplace orders count from zero to full value.
     if (row.unsure || row.status === 'proses') {
@@ -70,19 +97,12 @@ export function calculate_turnover(rows, findings, missing) {
       unsure.add(row.id)
     } else if (row.status !== 'selesai') unsafe = true
   }
-  const corrections = findings.filter(e=>e.choice==='same')
-  for (const e of corrections) {
-    if (e.ids.some(id=>used.has(id))) throw Error('Satu baris hanya boleh punya satu pasangan yang sama. Periksa jawabanmu.')
-    e.ids.forEach(id=>used.add(id))
-    days.get(e.date).total -= e.amount
-    if (unsure.has(e.ids[1])) days.get(e.date).unsure -= e.amount
-    channels.set(e.removeChannel,channels.get(e.removeChannel)-e.amount)
-  }
   for (const e of findings) {
     // Weak pairs stay out of the range until the seller answers them.
-    if (e.choice==='unknown' || (!e.choice && e.label!=='weak')) {
-      if (!e.ids.some(id=>used.has(id)) && !unsure.has(e.ids[1])) edges.push(e)
-    }
+    if (e.choice!=='unknown' && (e.choice || e.label==='weak')) continue
+    if (removed.has(e.ids[1]) || unsure.has(e.ids[1])) continue
+    if (e.kind !== 'overlap' && e.ids.some(id=>matched.has(id))) continue
+    edges.push(e)
   }
   const {byDate,manual} = possibleDiscounts(edges)
   let lower=0, upper=0
@@ -121,7 +141,7 @@ export function evaluate_readiness(s) {
       return hold('Periksa konflik dengan surat sebelumnya untuk '+name)
     actions[name]=prior===result.category?'sudah sesuai':prior==='none'?'surat awal':'perlu diganti'
   }
-  if(Object.values(actions).every(a=>a==='sudah sesuai'))return hold('Semua tujuan sudah memiliki surat dengan kategori ini.')
+  if(Object.values(actions).every(a=>a==='sudah sesuai'))return {...hold('Semua tujuan sudah memiliki surat dengan kategori ini.'),actions}
   const warning=Object.values(actions).includes('surat awal')
     ?'Periksa waktu penyampaian awal dan penghasilan yang sudah diterima. '+(result.warning??'')
     :result.warning
