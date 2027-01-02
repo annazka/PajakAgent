@@ -46,7 +46,7 @@ a{color:inherit}
 @media(max-height:47rem){.hiasan{display:none}#agen{margin-top:auto}}
 
 /* ---------- Kepala ---------- */
-#badan{margin-left:15rem;min-height:100dvh}
+#badan{display:flex;flex-direction:column;margin-left:15rem;min-height:100dvh}
 #kepala{display:flex;align-items:center;gap:.75rem;min-height:6rem;padding:1rem 1.75rem;background:var(--kertas);border-bottom:1px solid var(--garis)}
 .judul{flex:1;min-width:0}
 #sub{color:var(--samar)}
@@ -72,9 +72,10 @@ a{color:inherit}
 .lembar span{color:var(--samar)}
 
 /* ---------- Bahan dasar ---------- */
-main{padding:1.25rem 1.75rem 3rem;max-width:90rem}
+main{flex:1;width:100%;padding:1.25rem 1.75rem 2rem;max-width:90rem}
+#kaki{padding:0 1.75rem 1.5rem;color:var(--samar);font-size:.875rem}
 .panel{background:var(--kertas);border:1px solid var(--garis);border-radius:8px;padding:1.1rem 1.25rem;min-width:0}
-.panel>header,.kepala-panel{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;margin-bottom:.75rem}
+.panel>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;margin-bottom:.75rem}
 .tumpuk{display:grid;gap:1.125rem;align-content:start;min-width:0}
 .dua{display:grid;gap:1.125rem;align-items:start}
 .redup{color:var(--samar)}
@@ -132,6 +133,7 @@ details.panel[open]{padding-bottom:1.1rem}
 .keadaan h2{font-size:1.375rem}
 .keadaan p{color:#d5dcec}
 .keadaan .tanda{flex:none}
+.keadaan>.aksi{flex:none;margin:0}
 .ringkas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.125rem;margin-bottom:1.125rem}
 .kartu{display:flex;flex-direction:column;position:relative;text-decoration:none;min-height:9rem}
 .kartu:hover{border-color:var(--emas)}
@@ -171,7 +173,9 @@ details.panel[open]{padding-bottom:1.1rem}
 .banding>div{padding:.6rem .8rem;border-radius:6px;background:var(--krem);min-width:0;overflow-wrap:anywhere}
 .pilihan{display:flex;flex-wrap:wrap;gap:0 1.5rem;margin-top:.25rem}
 .alasan{margin-top:.6rem;color:var(--samar)}
-.lemah{margin-top:1.5rem;padding-top:1.25rem;border-top:3px double var(--garis)}
+.bagian+.bagian{margin-top:1.5rem;padding-top:1.25rem;border-top:3px double var(--garis)}
+.bagian>p{margin-top:.25rem}
+.bagian>div:last-child{margin-top:1rem}
 .pilihan label{display:flex;align-items:center;gap:.5rem;min-height:2.75rem}
 .lengket button:disabled{cursor:default}
 .lengket{position:sticky;bottom:0;margin:0 -1.25rem -1.1rem;padding:.75rem 1.25rem;border-top:1px solid var(--garis);border-radius:0 0 8px 8px;background:var(--kertas)}
@@ -235,7 +239,7 @@ details.panel[open]{padding-bottom:1.1rem}
 
 @media(min-width:44rem){
   .isian,.kanal fieldset{grid-template-columns:1fr 1fr;align-items:end}
-  .isian .penuh{grid-column:1/-1}
+  .isian .penuh,.kanal .penuh{grid-column:1/-1}
   .kanal{grid-template-columns:11rem 1fr}
 }
 @media(min-width:75rem){
@@ -258,7 +262,8 @@ details.panel[open]{padding-bottom:1.1rem}
   .merek{padding-top:2.5rem}
 }
 @media(max-width:44rem){
-  main{padding:1rem 1rem 3rem}
+  main{padding:1rem 1rem 2rem}
+  #kaki{padding:0 1rem 1.25rem}
   #kepala{flex-wrap:wrap;gap:.25rem .5rem;min-height:0;padding:.6rem .75rem .75rem}
   h1{font-size:1.4375rem}
   #sub{font-size:.9375rem;line-height:1.35}
@@ -294,7 +299,8 @@ details.panel[open]{padding-bottom:1.1rem}
   .cepat>svg{width:9.5rem;height:9.5rem}
 }
 @media(max-width:22rem){
-  main{padding:.75rem .75rem 2.5rem}
+  main{padding:.75rem .75rem 1.5rem}
+  #kaki{padding-inline:.75rem}
   #sub{display:none}
   .ringkas{grid-template-columns:1fr}
   .kartu{min-height:0}

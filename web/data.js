@@ -10,43 +10,78 @@ export const lengkap=d=>tgl(d,{weekday:'long',day:'numeric',month:'long',year:'n
 export const namaBulan=(tahun,b,gaya='long')=>tgl(Date.UTC(tahun,b,1),{month:gaya})
 export const geser=(d,hari)=>new Date(Date.parse(d)+hari*86400000).toISOString().slice(0,10)
 export const selisih=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000)
+export const dan=kata=>new Intl.ListFormat('id').format(kata)
 
 export const toko={s:null,token:null}
 
 /* ---------- Backend ---------- */
 
+const pesanGagal={401:'Data ini sudah dihapus atau lewat 7 hari. Muat ulang halaman ini untuk mulai lagi.',
+  403:'Pemeriksaan ini sudah dihapus. Muat ulang halaman ini untuk membuka yang lain.',
+  413:'Berkasnya terlalu besar. Pecah per beberapa bulan lalu unggah satu per satu.'}
 export async function kirim(path,body,method='POST'){
+  const isi=body&&JSON.stringify(body)
+  // Server menolak kiriman di atas 1 MB. Lebih baik ketahuan sebelum kuotanya terpakai.
+  if(isi?.length>1_000_000) throw Error(pesanGagal[413])
   let res
   try {
-    res=await fetch('/api'+path,{method,body:body&&JSON.stringify(body),
-      headers:{'Content-Type':'application/json',...(toko.token&&{Authorization:'Bearer '+toko.token})}})
-  } catch {throw Error('Server tidak bisa dihubungi. Pastikan programnya masih berjalan, lalu coba lagi.')}
-  if(res.status===401) throw Error('Data ini sudah lewat 7 hari dan terhapus. Muat ulang halaman ini untuk mulai lagi.')
-  if(!res.ok) throw Error((await res.json()).error??'Permintaan ditolak server.')
-  return res
+    res=await fetch('/api'+path,{method,body:isi,headers:{'Content-Type':'application/json',...(toko.token&&{Authorization:'Bearer '+toko.token})}})
+  } catch {throw Error('Server tidak bisa dihubungi. Cek koneksimu dan pastikan programnya masih berjalan, lalu coba lagi.')}
+  if(res.ok) return res
+  // Hosting yang baru menyala menjawab dengan halaman HTML, bukan JSON.
+  const {error}=await res.json().catch(()=>({}))
+  throw Object.assign(Error(pesanGagal[res.status]??error??'Server belum siap menjawab. Tunggu sebentar, lalu coba lagi.'),{kode:res.status})
 }
 const json=async(...isi)=>(await kirim(...isi)).json()
+
+// Kuncinya disimpan di browser ini, jadi datanya masih ada setelah tab ditutup.
+// Browser yang melarang penyimpanan tetap bisa dipakai, hanya tidak diingat.
+const ingatan={
+  baca(){try {return JSON.parse(localStorage.getItem('pajakagent'))}catch{return null}},
+  tulis(isi){try {localStorage.setItem('pajakagent',JSON.stringify(isi))}catch{}},
+  hapus(){toko.token=null;try {localStorage.removeItem('pajakagent')}catch{}}
+}
 function simpan(baru){
   toko.s=baru
-  // Kuncinya disimpan di browser ini, jadi datanya masih ada setelah tab ditutup.
-  localStorage.setItem('pajakagent',JSON.stringify({token:toko.token,id:baru.id}))
+  ingatan.tulis({token:toko.token,id:baru.id})
 }
 const perintah=(path,body,dari,method)=>json(path,{id:dari.id,version:dari.version,...body},method)
-export async function tindak(path,body,method){simpan(await perintah(path,body,toko.s,method))}
+export async function tindak(path,body,method){
+  try {simpan(await perintah(path,body,toko.s,method))}
+  catch(err){
+    if(err.kode!==409) throw err
+    await buka(toko.s.id)
+    throw Object.assign(Error('Data ini baru saja diubah di tab lain. Versi terbarunya sudah dimuat, jadi periksa lagi lalu ulangi.'),{dimuatUlang:true})
+  }
+}
 
-export async function isiLaporan({name,file,daily,start,end}){
+// Excel bisa menyimpan CSV sebagai UTF-16 atau huruf Windows lama.
+function bacaTeks(isi){
+  const awal=new Uint8Array(isi,0,Math.min(2,isi.byteLength))
+  if(awal[0]===0xff&&awal[1]===0xfe) return new TextDecoder('utf-16le').decode(isi)
+  try {return new TextDecoder('utf-8',{fatal:true}).decode(isi)}
+  catch {return new TextDecoder('windows-1252').decode(isi)}
+}
+export async function isiLaporan({name,file,start,end}){
   if(!start||!end) throw Error('Isi tanggal awal dan akhir laporan.')
-  const report={channel:name,file:file.name.slice(-90),start,end,daily}
+  const report={channel:name,file:file.name.slice(-90),start,end}
   if(/\.csv$/i.test(file.name)){
-    report.csv=await file.text()
-    if(file.size>900_000) throw Error('Berkas CSV terlalu besar. Pecah per beberapa bulan.')
+    if(file.size>950_000) throw Error(pesanGagal[413])
+    report.csv=bacaTeks(await file.arrayBuffer())
   }else if(/\.xlsx$/i.test(file.name)){
-    if(file.size>700_000) throw Error('Berkas lebih dari 700 KB. Pecah per beberapa bulan.')
+    if(file.size>700_000) throw Error('Berkasnya lebih dari 700 KB. Pecah per beberapa bulan lalu unggah satu per satu.')
     let teks=''
     for(const b of new Uint8Array(await file.arrayBuffer())) teks+=String.fromCharCode(b)
     report.xlsx=btoa(teks)
-  }else throw Error('Pilih berkas .csv atau .xlsx.')
+  }else throw Error(/\.xls$/i.test(file.name)?'Berkas .xls belum bisa dibaca. Buka di Excel, simpan sebagai .xlsx, lalu pilih lagi.':'Pilih berkas .csv atau .xlsx.')
   return report
+}
+// Nama berkas ekspor sering memuat periodenya, misalnya Order.all.20260101_20260131.xlsx.
+export function periodeBerkas(nama,tahun,sampai){
+  const cocok=nama.match(/(20\d{2})-?(\d{2})-?(\d{2})\D{1,10}(20\d{2})-?(\d{2})-?(\d{2})(?!\d)/)
+  if(!cocok) return null
+  const dari=cocok.slice(1,4).join('-'), ke=cocok.slice(4,7).join('-')
+  return [dari,ke].every(t=>!Number.isNaN(Date.parse(t)))&&dari<=ke&&dari>=tahun+'-01-01'&&dari<=sampai?[dari,ke>sampai?sampai:ke]:null
 }
 
 // Pemeriksaan baru hanya disimpan kalau semua berkasnya berhasil dibaca.
@@ -80,26 +115,31 @@ const contoh={
 export async function muatContoh(nama,kabar){
   const c=contoh[nama]
   const kanal=await Promise.all(Object.entries(c.berkas).map(async([name,berkas])=>({name,riwayat:c.riwayat,
-    type:name==='Toko Fisik'?'cashier':'market',daily:false,start:'2026-01-01',end:'2026-11-20',file:berkas&&await berkasContoh(berkas)})))
+    type:name==='Toko Fisik'?'cashier':'market',start:'2026-01-01',end:'2026-11-20',file:berkas&&await berkasContoh(berkas)})))
   await periksaBaru({seller:c.seller,profile:'individual',eligibility:'confirmed',kanal},kabar,true)
 }
 export async function pulihkan(){
-  const lama=JSON.parse(localStorage.getItem('pajakagent')??'null')
-  if(!lama) return false
+  const lama=ingatan.baca()
+  if(!lama?.token) return false
   toko.token=lama.token
-  // Server yang mati bukan alasan untuk membuang kunci data lama.
   try {await buka(lama.id);return true}
-  catch(err){if(/dihubungi/.test(err.message)) throw err}
-  toko.token=null
-  localStorage.removeItem('pajakagent')
+  catch(err){
+    // Server yang mati bukan alasan untuk membuang kunci data lama.
+    if(err.kode!==401&&err.kode!==403) throw err
+    if(err.kode===401) ingatan.hapus()
+    else {
+      // Kuncinya masih berlaku, hanya pemeriksaan terakhirnya yang sudah dihapus.
+      const [lain]=await tersimpan()
+      if(lain){await buka(lain.id);return true}
+    }
+  }
   return false
 }
 export const buka=async id=>simpan(await json('/reviews/'+id,undefined,'GET'))
 export const tersimpan=async()=>(await json('/reviews',undefined,'GET')).filter(r=>r.files)
 export async function hapusSemua(){
   await kirim('/sessions',undefined,'DELETE')
-  toko.token=null
-  localStorage.removeItem('pajakagent')
+  ingatan.hapus()
 }
 
 /* ---------- Hitungan turunan ---------- */
@@ -127,13 +167,24 @@ export const dihitung=rows=>rows.filter(r=>r.keadaan!=='ganda'&&r.keadaan!=='bat
 export const kuat=s=>(s.findings??[]).filter(f=>f.label!=='weak')
 export const lemah=s=>(s.findings??[]).filter(f=>f.label==='weak')
 export const belumDijawab=s=>kuat(s).filter(f=>!f.choice)
+// Bulan di dalam periode laporan yang sama sekali tidak punya penjualan. Biasanya berarti tanggalnya salah isi.
+export function bulanKosong(r){
+  const ada=new Set(r.rows.map(x=>+x.date.slice(5,7))), kosong=[]
+  for(let b=+r.start.slice(5,7);b<=+r.end.slice(5,7);b++) if(!ada.has(b)){
+    if(kosong.at(-1)?.[1]===b-1) kosong.at(-1)[1]=b
+    else kosong.push([b,b])
+  }
+  const nama=b=>namaBulan(r.start.slice(0,4),b-1)
+  return dan(kosong.map(([a,b])=>a===b?nama(a):nama(a)+' sampai '+nama(b)))
+}
 // Hal yang membuat omzet masih berupa rentang.
 export function penyebabRagu(s){
-  const rows=baris(s), sebab=[]
-  if(kuat(s).some(f=>!f.choice||f.choice==='unknown')) sebab.push('pesanan mirip yang belum pasti')
+  const rows=baris(s), sebab=[], ragu=s.findings.filter(f=>f.choice==='unknown'||(!f.choice&&f.label!=='weak'))
+  if(ragu.some(f=>f.kind==='overlap')) sebab.push('penjualan yang muncul di dua berkas')
+  if(ragu.some(f=>f.kind!=='overlap')) sebab.push('pesanan mirip yang belum pasti')
   for(const r of rekap(s)) if(r.includes!=='no') sebab.push('rekap '+r.channel+(r.includes==='yes'?' yang tercampur pesanan marketplace':' yang mungkin memuat pesanan marketplace'))
   if(rows.some(r=>r.keadaan==='proses')) sebab.push('pesanan yang masih berjalan')
-  return sebab.join(' dan ')
+  return dan(sebab)
 }
 export const konflik=s=>!!s.status?.reason?.startsWith('Periksa konflik')
 export const perluJawaban=s=>!!s.status&&s.profile==='individual'&&(konflik(s)||s.eligibility!=='confirmed'
@@ -142,16 +193,24 @@ export const laporanKurang=s=>(s.missing??[]).map(m=>({channel:m.channel,dari:m.
 export const suratAda=s=>!!s.status?.actions&&(s.pending?.kind==='draft'||s.downloads.length>0)
 export const belumDikirim=s=>s.downloads.length?Object.keys(s.status.actions).filter(n=>s.status.actions[n]!=='sudah sesuai'&&s.deliveries[n]!=='sudah dikirim'):[]
 
+export const semuaDikirim=s=>!!s.status?.reason?.startsWith('Semua tujuan')||(s.downloads.length>0&&!belumDikirim(s).length)
+// Dilihat dari tanggal simulasi. Omzet yang lewat batas sejak awal tahun punya tenggat yang sudah lewat.
+export function sisaTenggat(s){
+  const hari=selisih(s.until,s.turnover.deadline)
+  return hari>0?hari+' hari lagi':hari?'Sudah lewat '+-hari+' hari':'Hari ini'
+}
+
 // Satu kesimpulan untuk seluruh halaman: nada, label, kalimat, penjelasan.
 export function simpulan(s){
   const {turnover:t,status}=s
   if(s.error) return ['gagal','Berhenti','Gemini tidak menjawab','Data yang sudah masuk tetap aman.']
   if(!t) return ['tunggu','Belum dicek','Angka dari berkasmu perlu dicocokkan','Pastikan totalnya sama dengan laporan aslimu.']
-  if(t.lower===null) return ['tunggu','Belum siap','Omzetmu belum bisa dipastikan','Ada baris yang belum bisa dihitung.']
+  if(t.lower===null) return ['tunggu','Belum siap','Omzetmu belum bisa dipastikan',
+    baris(s).some(r=>r.keadaan==='tahan')?'Ada baris yang belum bisa dihitung.':'Ada penjualan yang muncul di beberapa berkas. Jawab dulu di halaman Pesanan mirip.']
   if(status.category==='melebihi') return ['siap','Cukup jelas','Omzetmu sudah lewat Rp500 juta',
-    [t.crossingDate&&'Lewat batas pada '+panjang(t.crossingDate)+'.',t.deadline&&'Tenggat surat '+panjang(t.deadline)+'.'].filter(Boolean).join(' ')||'Bulan lewatnya masih perlu dipastikan.']
+    [t.crossingDate&&'Lewat batas pada '+panjang(t.crossingDate)+'.',semuaDikirim(s)?'Semua suratnya sudah kamu kirim.':t.deadline&&'Tenggat surat '+panjang(t.deadline)+(t.deadline<s.until?', sudah lewat.':'.')].filter(Boolean).join(' ')||'Bulan lewatnya masih perlu dipastikan.']
   if(status.category) return ['siap','Cukup jelas','Omzetmu belum lewat Rp500 juta','Hitungan sampai '+panjang(s.until)+'.']
-  if(s.missing.length&&t.lower<=BATAS) return ['tunggu','Belum siap','Omzetmu belum bisa dipastikan','Laporan '+[...new Set(s.missing.map(m=>m.channel))].join(' dan ')+' belum lengkap, jadi suratnya ditahan dulu.']
+  if(s.missing.length&&t.lower<=BATAS) return ['tunggu','Belum siap','Omzetmu belum bisa dipastikan','Laporan '+dan([...new Set(s.missing.map(m=>m.channel))])+' belum lengkap, jadi suratnya ditahan dulu.']
   if(status.reason.startsWith('Semua tujuan')) return ['siap','Sudah sesuai','Suratmu masih sesuai','Jenis surat yang sudah kamu kirim cocok dengan omzetmu.']
   if(s.profile!=='individual') return ['tunggu','Di luar cakupan','Suratnya belum bisa dibuat','Versi ini baru melayani penjual perorangan tanpa SKB. Hitungan omzetnya tetap bisa kamu lihat.']
   if(s.eligibility!=='confirmed') return ['tunggu','Belum siap','Suratnya belum bisa dibuat','Pastikan dulu kamu memenuhi syarat pajak UMKM perorangan.']
@@ -168,7 +227,7 @@ export function tugas(s){
   if(!s.turnover) return t
   const kurang=laporanKurang(s), belum=belumDijawab(s).length, tahan=baris(s).filter(r=>r.keadaan==='tahan').length
   if(suratAda(s)&&!s.downloads.length) t.push({teks:'Surat “'+s.status.category+'” siap kamu baca',tombol:'Baca suratnya',ke:'surat'})
-  if(belumDikirim(s).length) t.push({teks:'Kirim surat ke '+belumDikirim(s).join(' dan '),tombol:'Buka surat',ke:'surat'})
+  if(belumDikirim(s).length) t.push({teks:'Kirim surat ke '+dan(belumDikirim(s)),tombol:'Buka surat',ke:'surat'})
   for(const k of kurang) t.push({teks:'Laporan '+k.channel+' kosong, '+pendek(k.dari)+' sampai '+pendek(k.sampai),tombol:'Lengkapi laporan',ke:'laporan'})
   for(const r of rekap(s)) if(r.includes==='unknown'||(r.includes==='yes'&&!s.status.ready))
     t.push({teks:'Rekap '+r.channel+(r.includes==='yes'?' tercampur pesanan marketplace':': sudah termasuk pesanan marketplace atau belum?'),tombol:r.includes==='yes'?'Lihat rekapnya':'Jawab',ke:'laporan'})

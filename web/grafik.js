@@ -12,7 +12,7 @@ export function svg(tag,atribut={},...isi){
 export function garisKecil(titik,l=52,t=26){
   const maks=Math.max(...titik), langkah=l/(titik.length-1)
   return svg('svg',{class:'garis-kecil',viewBox:`0 0 ${l} ${t}`,width:l,height:t,'aria-hidden':'true'},
-    svg('path',{d:titik.map((v,i)=>(i?'L':'M')+(i*langkah).toFixed(1)+' '+(t-2-v/maks*(t-4)).toFixed(1)).join('')}))
+    svg('path',{d:titik.map((v,i)=>(i?'L':'M')+(i*langkah).toFixed(1)+' '+(t-2-(maks?v/maks:0)*(t-4)).toFixed(1)).join('')}))
 }
 
 // Omzet yang terus bertambah sepanjang tahun, dibandingkan dengan batas Rp500 juta.

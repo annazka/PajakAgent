@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PajakAgent</title>
-<link rel="icon" href="data:,">
+<meta name="description" content="Cocokkan omzet dari semua tempat jualanmu sebelum tanda tangan surat pernyataan omzet Rp500 juta.">
+<meta property="og:title" content="PajakAgent">
+<meta property="og:description" content="Periksa dulu, baru tanda tangan. Cocokkan omzet dari semua tempat jualanmu sebelum tanda tangan surat pernyataan.">
+<meta name="theme-color" content="#14213f">
+<link rel="icon" href="/ikon.svg" type="image/svg+xml">
 <link rel="preload" href="/huruf/playfair-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/huruf/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/gaya.css">
@@ -77,9 +81,11 @@
   </div>
 
   <main id="isi">
+    <noscript><p class="catatan">PajakAgent butuh JavaScript. Nyalakan di pengaturan browsermu, lalu muat ulang halaman ini.</p></noscript>
     <p id="galat" role="alert" tabindex="-1"></p>
     <div id="halaman"></div>
   </main>
+  <footer id="kaki">Simulasi untuk lomba, memakai data fiktif. Bukan aplikasi resmi DJP dan bukan pengganti konsultan pajak.</footer>
 </div>
 
 <p id="kabar" role="status"></p>
@@ -88,7 +94,7 @@
   <h2 id="judul-aktivitas">Yang dikerjakan agen</h2>
   <p id="mode"></p>
   <ol id="langkah"></ol>
-  <form method="dialog"><button class="garis">Tutup</button></form>
+  <form method="dialog" class="aksi"><button type="button" id="pakai-gemini" hidden>Pakai Gemini lagi</button><button class="garis">Tutup</button></form>
 </dialog>
 
 <script type="module" src="/halaman.js"></script>
